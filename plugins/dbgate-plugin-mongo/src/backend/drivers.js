@@ -102,7 +102,7 @@ async function getScriptableDb(dbhan) {
 const drivers = driverBases.map((driverBase) => ({
   ...driverBase,
   analyserClass: Analyser,
-  async connect({ server, port, user, password, database, useDatabaseUrl, databaseUrl, ssl, useSshTunnel }) {
+  async connect({ server, port, user, password, database, useDatabaseUrl, databaseUrl, ssl, useSshTunnel, retryWrites }) {
     let mongoUrl;
 
     if (useDatabaseUrl) {
@@ -123,6 +123,14 @@ const drivers = driverBases.map((driverBase) => ({
     const options = {
       // useUnifiedTopology: true, // this options has no longer effect
     };
+    // In field mode the "Retry writes" checkbox is authoritative: when unchecked we
+    // explicitly send retryWrites=false, otherwise the driver defaults to true and
+    // writes fail on deployments that reject retryable writes (AWS DocumentDB, Azure
+    // Cosmos DB, standalone servers). In URL mode the retryWrites query parameter in
+    // databaseUrl is used instead.
+    if (!useDatabaseUrl) {
+      options.retryWrites = !!retryWrites;
+    }
     if (ssl) {
       options.tls = true;
       options.tlsCAFile = ssl.sslCaFile;

@@ -527,6 +527,15 @@
   />
 {/if}
 
+{#if driver?.showConnectionField('retryWrites', $values, showConnectionFieldArgs)}
+  <FormCheckboxField
+    label={_t('connection.retryWrites', { defaultMessage: 'Retry writes' })}
+    name="retryWrites"
+    disabled={isConnected || isFormReadOnly}
+    data-testid="ConnectionDriverFields_retryWrites"
+  />
+{/if}
+
 {#if showMcpEnabled}
   <FormCheckboxField
     label={_t('connection.mcpEnabled', { defaultMessage: 'Available in MCP server' })}
