@@ -258,6 +258,36 @@ export async function saveFileToDisk(
   }
 }
 
+export async function downloadTextFile(
+  fileName: string,
+  text: string,
+  options: any = { formatLabel: 'JSON file', formatExtension: 'json', mimeType: 'application/json' }
+) {
+  const electron = getElectron();
+  if (electron) {
+    const filePath = await electron.showSaveDialog({
+      filters: [{ name: options.formatLabel ?? 'JSON file', extensions: [options.formatExtension ?? 'json'] }],
+      defaultPath: fileName,
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (!filePath) return;
+    await apiCall('files/save-as', { filePath, data: text, format: 'text' });
+    electron.openExternal('file:///' + filePath);
+  } else {
+    const blob = new Blob([text], { type: options.mimeType ?? 'application/json' });
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    document.body.appendChild(a);
+    a.download = fileName;
+    a.href = objUrl;
+    a.click();
+    a.remove();
+    setTimeout(() => {
+      URL.revokeObjectURL(objUrl);
+    }, 1000);
+  }
+}
+
 export async function downloadFromApi(route: string, donloadName: string) {
   try {
     const res = await fetch(`${resolveApi()}/${route}`, {

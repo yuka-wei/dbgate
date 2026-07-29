@@ -48,9 +48,13 @@
   } from '../settings/settingsTools';
   import DropDownButton from '../buttons/DropDownButton.svelte';
   import { _t } from '../translations';
+  import { downloadTextFile } from '../utility/exportFileTools';
+  import { parseFileAsJson } from '../utility/parseFileAsJson';
+  import { showSnackbarSuccess, showSnackbarError } from '../utility/snackbar';
 
   const connections = useConnectionList();
   const serverStatus = useServerStatus();
+  const config = useConfig();
 
   export let passProps: any = {};
 
@@ -157,6 +161,57 @@
 
   const connectionColorFactory = useConnectionColorFactory();
 
+  const handleExportConnections = async () => {
+    const data = await apiCall('connections/export-connections-json');
+    const count = data?.connections?.length ?? 0;
+    if (count == 0) {
+      showSnackbarError(_t('connection.exportEmpty', { defaultMessage: 'There are no connections to export' }));
+      return;
+    }
+    await downloadTextFile('connections.json', JSON.stringify(data, null, 2));
+    showSnackbarSuccess(
+      _t('connection.exported', {
+        defaultMessage: 'Exported {count} connections',
+        values: { count },
+      })
+    );
+  };
+
+  const handleImportConnections = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const parsed = await parseFileAsJson(file);
+      if (!parsed.success) {
+        showSnackbarError(
+          _t('connection.importParseError', {
+            defaultMessage: 'Could not parse JSON file: {error}',
+            values: { error: parsed.error },
+          })
+        );
+        return;
+      }
+      const connections = Array.isArray(parsed.data) ? parsed.data : parsed.data?.connections;
+      if (!Array.isArray(connections)) {
+        showSnackbarError(
+          _t('connection.importInvalid', { defaultMessage: 'JSON file does not contain a connection list' })
+        );
+        return;
+      }
+      const resp = await apiCall('connections/import-connections-json', { connections });
+      showSnackbarSuccess(
+        _t('connection.imported', {
+          defaultMessage: 'Imported {count} connections',
+          values: { count: resp?.imported ?? 0 },
+        })
+      );
+    };
+    input.click();
+  };
+
   function createGroupContextMenu(folder) {
     const handleRename = () => {
       showModal(InputTextModal, {
@@ -249,6 +304,22 @@
   >
     <FontIcon icon="icon refresh" />
   </InlineButton>
+  {#if !$config?.runAsPortal && !$config?.storageDatabase}
+    <InlineButton
+      on:click={handleExportConnections}
+      title={_t('connection.export.title', { defaultMessage: 'Export connections to JSON' })}
+      data-testid="ConnectionList_buttonExportConnections"
+    >
+      <FontIcon icon="icon export" />
+    </InlineButton>
+    <InlineButton
+      on:click={handleImportConnections}
+      title={_t('connection.import.title', { defaultMessage: 'Import connections from JSON' })}
+      data-testid="ConnectionList_buttonImportConnections"
+    >
+      <FontIcon icon="icon import" />
+    </InlineButton>
+  {/if}
 </SearchBoxWrapper>
 <WidgetsInnerContainer
   bind:this={domContainer}
