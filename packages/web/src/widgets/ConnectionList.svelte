@@ -22,9 +22,10 @@
     getCurrentConfig,
     connectionAppObjectSearchSettings,
     getConnectionAppObjectSearchSettings,
+    extensions,
   } from '../stores';
   import runCommand from '../commands/runCommand';
-  import { filterName, getConnectionLabel } from 'dbgate-tools';
+  import { filterName, getConnectionLabel, parseConnectionString, getConnectionProtocol } from 'dbgate-tools';
   import { useConnectionColorFactory } from '../utility/useConnectionColor';
   import FontIcon from '../icons/FontIcon.svelte';
   import CloseSearchButton from '../buttons/CloseSearchButton.svelte';
@@ -177,6 +178,61 @@
     );
   };
 
+  const handleAddFromConnectionString = () => {
+    showModal(InputTextModal, {
+      header: _t('connection.addFromString.header', { defaultMessage: 'Add connection from connection string' }),
+      label: _t('connection.connectionString', { defaultMessage: 'Connection string' }),
+      value: '',
+      onConfirm: async connectionString => {
+        const parsed = parseConnectionString(connectionString);
+        if (!parsed) {
+          showSnackbarError(
+            _t('connection.addFromString.invalid', { defaultMessage: 'Could not parse the connection string' })
+          );
+          return;
+        }
+        const scheme = parsed.scheme.replace(/\+srv$/, '');
+        const driver = $extensions.drivers.find(d => {
+          const base = (d.engine || '').split('@')[0];
+          return base == scheme || getConnectionProtocol(d.engine) == scheme;
+        });
+        if (!driver) {
+          showSnackbarError(
+            _t('connection.addFromString.unsupported', {
+              defaultMessage: 'No installed driver matches scheme "{scheme}"',
+              values: { scheme },
+            })
+          );
+          return;
+        }
+        let connection;
+        if (parsed.isSrv && driver.supportsDatabaseUrl) {
+          // +srv URLs carry no port and need special resolution; store the raw URL
+          connection = {
+            engine: driver.engine,
+            useDatabaseUrl: true,
+            databaseUrl: connectionString.trim(),
+            defaultDatabase: parsed.connection.defaultDatabase,
+          };
+        } else {
+          connection = { ...parsed.connection, engine: driver.engine };
+        }
+        const saved = await apiCall('connections/save', connection);
+        showSnackbarSuccess(_t('connection.addFromString.added', { defaultMessage: 'Connection added' }));
+        if (saved?._id) {
+          openNewTab({
+            title: getConnectionLabel(saved),
+            icon: 'img connection',
+            tabComponent: 'ConnectionTab',
+            props: {
+              conid: saved._id,
+            },
+          });
+        }
+      },
+    });
+  };
+
   const handleImportConnections = () => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -296,6 +352,13 @@
       title={_t('connection.new.folder.title', { defaultMessage: 'Add new connection folder' })}
     >
       <FontIcon icon="icon add-folder" />
+    </InlineButton>
+    <InlineButton
+      on:click={handleAddFromConnectionString}
+      title={_t('connection.addFromString.title', { defaultMessage: 'Add connection from connection string' })}
+      data-testid="ConnectionList_buttonAddFromConnectionString"
+    >
+      <FontIcon icon="icon connection" />
     </InlineButton>
   {/if}
   <InlineButton

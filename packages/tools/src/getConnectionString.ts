@@ -67,3 +67,39 @@ export function getConnectionString(connection) {
 
   return `${protocol}://${auth}${host}${port}${database}${options}`;
 }
+
+// Parses a connection string (URL form) into connection fields. Returns the URL
+// scheme (lowercased, e.g. `postgresql`), whether it is a DNS-seedlist (`+srv`) URL,
+// and a partial connection object with the individual fields. Returns null when the
+// string cannot be parsed as a URL. Engine resolution from the scheme is left to the
+// caller, which knows which drivers are installed.
+export function parseConnectionString(connectionString) {
+  if (!connectionString) return null;
+  const trimmed = String(connectionString).trim();
+
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch (err) {
+    return null;
+  }
+
+  const scheme = (url.protocol || '').replace(/:$/, '').toLowerCase();
+  const isSrv = scheme.endsWith('+srv');
+  const connection = {} as any;
+
+  if (url.username) connection.user = decodeURIComponent(url.username);
+  if (url.password) connection.password = decodeURIComponent(url.password);
+  if (url.hostname) connection.server = decodeURIComponent(url.hostname);
+  if (url.port) connection.port = url.port;
+
+  const database = decodeURIComponent((url.pathname || '').replace(/^\//, ''));
+  if (database) connection.defaultDatabase = database;
+
+  if (url.searchParams.has('retryWrites')) {
+    const value = url.searchParams.get('retryWrites');
+    connection.retryWrites = value === 'true' || value === '1' || value === '';
+  }
+
+  return { scheme, isSrv, connection };
+}
