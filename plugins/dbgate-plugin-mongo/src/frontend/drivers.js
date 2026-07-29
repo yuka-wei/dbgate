@@ -78,7 +78,9 @@ const mongoDriverBase = {
     if (values.useDatabaseUrl) {
       return ['databaseUrl', 'defaultDatabase', 'singleDatabase', 'isReadOnly'].includes(field);
     }
-    return ['server', 'port', 'user', 'password', 'defaultDatabase', 'singleDatabase', 'isReadOnly'].includes(field);
+    return ['server', 'port', 'user', 'password', 'defaultDatabase', 'singleDatabase', 'isReadOnly', 'retryWrites'].includes(
+      field
+    );
   },
 
   importExportArgs: [

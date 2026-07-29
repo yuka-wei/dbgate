@@ -22,9 +22,10 @@
     getCurrentConfig,
     connectionAppObjectSearchSettings,
     getConnectionAppObjectSearchSettings,
+    extensions,
   } from '../stores';
   import runCommand from '../commands/runCommand';
-  import { filterName, getConnectionLabel } from 'dbgate-tools';
+  import { filterName, getConnectionLabel, parseConnectionString, getConnectionProtocol } from 'dbgate-tools';
   import { useConnectionColorFactory } from '../utility/useConnectionColor';
   import FontIcon from '../icons/FontIcon.svelte';
   import CloseSearchButton from '../buttons/CloseSearchButton.svelte';
@@ -48,9 +49,13 @@
   } from '../settings/settingsTools';
   import DropDownButton from '../buttons/DropDownButton.svelte';
   import { _t } from '../translations';
+  import { downloadTextFile } from '../utility/exportFileTools';
+  import { parseFileAsJson } from '../utility/parseFileAsJson';
+  import { showSnackbarSuccess, showSnackbarError } from '../utility/snackbar';
 
   const connections = useConnectionList();
   const serverStatus = useServerStatus();
+  const config = useConfig();
 
   export let passProps: any = {};
 
@@ -157,6 +162,112 @@
 
   const connectionColorFactory = useConnectionColorFactory();
 
+  const handleExportConnections = async () => {
+    const data = await apiCall('connections/export-connections-json');
+    const count = data?.connections?.length ?? 0;
+    if (count == 0) {
+      showSnackbarError(_t('connection.exportEmpty', { defaultMessage: 'There are no connections to export' }));
+      return;
+    }
+    await downloadTextFile('connections.json', JSON.stringify(data, null, 2));
+    showSnackbarSuccess(
+      _t('connection.exported', {
+        defaultMessage: 'Exported {count} connections',
+        values: { count },
+      })
+    );
+  };
+
+  const handleAddFromConnectionString = () => {
+    showModal(InputTextModal, {
+      header: _t('connection.addFromString.header', { defaultMessage: 'Add connection from connection string' }),
+      label: _t('connection.connectionString', { defaultMessage: 'Connection string' }),
+      value: '',
+      onConfirm: async connectionString => {
+        const parsed = parseConnectionString(connectionString);
+        if (!parsed) {
+          showSnackbarError(
+            _t('connection.addFromString.invalid', { defaultMessage: 'Could not parse the connection string' })
+          );
+          return;
+        }
+        const scheme = parsed.scheme.replace(/\+srv$/, '');
+        const driver = $extensions.drivers.find(d => {
+          const base = (d.engine || '').split('@')[0];
+          return base == scheme || getConnectionProtocol(d.engine) == scheme;
+        });
+        if (!driver) {
+          showSnackbarError(
+            _t('connection.addFromString.unsupported', {
+              defaultMessage: 'No installed driver matches scheme "{scheme}"',
+              values: { scheme },
+            })
+          );
+          return;
+        }
+        let connection;
+        if (parsed.isSrv && driver.supportsDatabaseUrl) {
+          // +srv URLs carry no port and need special resolution; store the raw URL
+          connection = {
+            engine: driver.engine,
+            useDatabaseUrl: true,
+            databaseUrl: connectionString.trim(),
+            defaultDatabase: parsed.connection.defaultDatabase,
+          };
+        } else {
+          connection = { ...parsed.connection, engine: driver.engine };
+        }
+        const saved = await apiCall('connections/save', connection);
+        showSnackbarSuccess(_t('connection.addFromString.added', { defaultMessage: 'Connection added' }));
+        if (saved?._id) {
+          openNewTab({
+            title: getConnectionLabel(saved),
+            icon: 'img connection',
+            tabComponent: 'ConnectionTab',
+            props: {
+              conid: saved._id,
+            },
+          });
+        }
+      },
+    });
+  };
+
+  const handleImportConnections = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const parsed = await parseFileAsJson(file);
+      if (!parsed.success) {
+        showSnackbarError(
+          _t('connection.importParseError', {
+            defaultMessage: 'Could not parse JSON file: {error}',
+            values: { error: parsed.error },
+          })
+        );
+        return;
+      }
+      const connections = Array.isArray(parsed.data) ? parsed.data : parsed.data?.connections;
+      if (!Array.isArray(connections)) {
+        showSnackbarError(
+          _t('connection.importInvalid', { defaultMessage: 'JSON file does not contain a connection list' })
+        );
+        return;
+      }
+      const resp = await apiCall('connections/import-connections-json', { connections });
+      showSnackbarSuccess(
+        _t('connection.imported', {
+          defaultMessage: 'Imported {count} connections',
+          values: { count: resp?.imported ?? 0 },
+        })
+      );
+    };
+    input.click();
+  };
+
   function createGroupContextMenu(folder) {
     const handleRename = () => {
       showModal(InputTextModal, {
@@ -242,6 +353,13 @@
     >
       <FontIcon icon="icon add-folder" />
     </InlineButton>
+    <InlineButton
+      on:click={handleAddFromConnectionString}
+      title={_t('connection.addFromString.title', { defaultMessage: 'Add connection from connection string' })}
+      data-testid="ConnectionList_buttonAddFromConnectionString"
+    >
+      <FontIcon icon="icon connection" />
+    </InlineButton>
   {/if}
   <InlineButton
     on:click={handleRefreshConnections}
@@ -249,6 +367,22 @@
   >
     <FontIcon icon="icon refresh" />
   </InlineButton>
+  {#if !$config?.runAsPortal && !$config?.storageDatabase}
+    <InlineButton
+      on:click={handleExportConnections}
+      title={_t('connection.export.title', { defaultMessage: 'Export connections to JSON' })}
+      data-testid="ConnectionList_buttonExportConnections"
+    >
+      <FontIcon icon="icon export" />
+    </InlineButton>
+    <InlineButton
+      on:click={handleImportConnections}
+      title={_t('connection.import.title', { defaultMessage: 'Import connections from JSON' })}
+      data-testid="ConnectionList_buttonImportConnections"
+    >
+      <FontIcon icon="icon import" />
+    </InlineButton>
+  {/if}
 </SearchBoxWrapper>
 <WidgetsInnerContainer
   bind:this={domContainer}

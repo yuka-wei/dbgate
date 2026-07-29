@@ -6,13 +6,13 @@ const crypto = require('crypto');
 
 const { datadir, filesdir } = require('../utility/directories');
 const socket = require('../utility/socket');
-const { encryptConnection, maskConnection } = require('../utility/crypting');
+const { encryptConnection, maskConnection, decryptConnection } = require('../utility/crypting');
 const { handleProcessCommunication } = require('../utility/processComm');
 const { pickSafeConnectionInfo } = require('../utility/crypting');
 const JsonLinesDatabase = require('../utility/JsonLinesDatabase');
 
 const processArgs = require('../utility/processArgs');
-const { safeJsonParse, getLogger, extractErrorLogData } = require('dbgate-tools');
+const { safeJsonParse, getLogger, extractErrorLogData, getConnectionString } = require('dbgate-tools');
 const platformInfo = require('../utility/platformInfo');
 const {
   connectionHasPermission,
@@ -568,6 +568,42 @@ module.exports = {
     }
     await testConnectionPermission(conid, req);
     return this.getCore({ conid, mask: true });
+  },
+
+  getConnectionString_meta: true,
+  async getConnectionString({ conid }, req) {
+    if (!conid) return null;
+    await testConnectionPermission(conid, req);
+    const connection = await this.getCore({ conid });
+    if (!connection) return null;
+    return { connectionString: getConnectionString(decryptConnection(connection)) };
+  },
+
+  exportConnectionsJson_meta: true,
+  async exportConnectionsJson(_params, req) {
+    if (portalConnections) return { format: 'dbgate-connections', version: 1, connections: [] };
+    const loadedPermissions = await loadPermissionsFromRequest(req);
+    const list = (await this.datastore.find()).filter(x => connectionHasPermission(x, loadedPermissions));
+    const connections = list.map(conn => {
+      const decrypted = decryptConnection(conn);
+      return { ...decrypted, connectionString: getConnectionString(decrypted) };
+    });
+    return { format: 'dbgate-connections', version: 1, connections };
+  },
+
+  importConnectionsJson_meta: true,
+  async importConnectionsJson({ connections }, req) {
+    if (portalConnections) return { imported: 0 };
+    if (!Array.isArray(connections)) return { imported: 0 };
+    let imported = 0;
+    for (const conn of connections) {
+      const { _id, unsaved, status, connectionString, ...rest } = conn;
+      if (!rest.engine) continue;
+      // save() re-encrypts passwords and assigns a fresh _id (dropped above)
+      await this.save({ ...rest });
+      imported++;
+    }
+    return { imported };
   },
 
   newSqliteDatabase_meta: true,

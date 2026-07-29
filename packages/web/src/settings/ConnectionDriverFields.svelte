@@ -23,10 +23,11 @@
   import FormColorField from '../forms/FormColorField.svelte';
   import FontIcon from '../icons/FontIcon.svelte';
   import FormDropDownTextField from '../forms/FormDropDownTextField.svelte';
-  import { getConnectionLabel } from 'dbgate-tools';
+  import { getConnectionLabel, getConnectionString, parseConnectionString } from 'dbgate-tools';
   import { _t } from '../translations';
   import FormFileInputField from '../forms/FormFileInputField.svelte';
   import FormClusterNodesField from '../forms/FormClusterNodesField.svelte';
+  import { onMount, tick } from 'svelte';
 
   export let getDatabaseList;
   export let currentConnection;
@@ -34,6 +35,54 @@
 
   const { values, setFieldValue } = getFormContext();
   const electron = getElectron();
+
+  // Keep the "Database URL" and the individual connection fields in sync when the user
+  // switches between the two modes: entering URL mode builds the URL from the fields,
+  // leaving it parses the URL back into the fields.
+  const URL_FIELDS = ['server', 'port', 'user', 'password', 'defaultDatabase', 'retryWrites'];
+  let syncReady = false;
+  let prevUseDatabaseUrl = false;
+
+  function syncDatabaseUrlMode(current) {
+    const cur = !!current;
+    if (cur === prevUseDatabaseUrl) return;
+    prevUseDatabaseUrl = cur;
+    if (isFormReadOnly) return;
+    // only sync for drivers that actually offer the "Use database URL" option
+    if (!driver?.showConnectionField('useDatabaseUrl', $values, showConnectionFieldArgs)) return;
+
+    if (cur) {
+      // switched to URL mode: build the URL from the individual fields
+      const url = getConnectionString({
+        engine: $values.engine,
+        server: $values.server,
+        port: $values.port,
+        user: $values.user,
+        password: $values.password,
+        defaultDatabase: $values.defaultDatabase,
+        retryWrites: $values.retryWrites,
+      });
+      if (url) setFieldValue('databaseUrl', url);
+    } else {
+      // switched to fields mode: parse the URL into the individual fields
+      const parsed = parseConnectionString($values.databaseUrl);
+      if (parsed) {
+        for (const field of URL_FIELDS) {
+          const value = parsed.connection[field];
+          if (value !== undefined) setFieldValue(field, value);
+        }
+      }
+    }
+  }
+
+  onMount(async () => {
+    await tick();
+    prevUseDatabaseUrl = !!$values.useDatabaseUrl;
+    syncReady = true;
+  });
+
+  // Only react to user-initiated mode switches, not to the initial form load.
+  $: if (syncReady) syncDatabaseUrlMode($values.useDatabaseUrl);
 
   $: authType = $values.authType;
   $: engine = $values.engine;
@@ -524,6 +573,15 @@
     name="isReadOnly"
     disabled={isConnected || isFormReadOnly}
     data-testid="ConnectionDriverFields_isReadOnly"
+  />
+{/if}
+
+{#if driver?.showConnectionField('retryWrites', $values, showConnectionFieldArgs)}
+  <FormCheckboxField
+    label={_t('connection.retryWrites', { defaultMessage: 'Retry writes' })}
+    name="retryWrites"
+    disabled={isConnected || isFormReadOnly}
+    data-testid="ConnectionDriverFields_retryWrites"
   />
 {/if}
 

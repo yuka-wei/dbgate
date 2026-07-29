@@ -136,6 +136,8 @@
   import { getDatabaseList, useAllApps } from '../utility/metadataLoaders';
   import { getLocalStorage } from '../utility/storageCache';
   import { apiCall, removeVolatileMapping } from '../utility/api';
+  import { copyTextToClipboard } from '../utility/clipboard';
+  import { showSnackbarSuccess, showSnackbarError } from '../utility/snackbar';
   import { closeMultipleTabs } from '../tabpanel/TabsPanel.svelte';
   import AboutModal from '../modals/AboutModal.svelte';
   import { tick } from 'svelte';
@@ -279,6 +281,19 @@
         });
       }
     };
+    const handleCopyConnectionString = async () => {
+      const resp = await apiCall('connections/get-connection-string', { conid: data._id });
+      if (resp?.connectionString) {
+        copyTextToClipboard(resp.connectionString);
+        showSnackbarSuccess(
+          _t('connection.connectionStringCopied', { defaultMessage: 'Connection string copied to clipboard' })
+        );
+      } else {
+        showSnackbarError(
+          _t('connection.connectionStringFailed', { defaultMessage: 'Could not build connection string' })
+        );
+      }
+    };
     const handleCreateDatabase = () => {
       showModal(InputTextModal, {
         header: _t('connection.createDatabase', { defaultMessage: 'Create database' }),
@@ -343,6 +358,10 @@
           {
             text: _t('connection.duplicate', { defaultMessage: 'Duplicate' }),
             onClick: handleDuplicate,
+          },
+          {
+            text: _t('connection.copyConnectionString', { defaultMessage: 'Copy connection string' }),
+            onClick: handleCopyConnectionString,
           },
           $cloudSigninTokenHolder &&
             passProps?.cloudContentList?.length > 0 && {
