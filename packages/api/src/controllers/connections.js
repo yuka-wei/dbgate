@@ -6,13 +6,13 @@ const crypto = require('crypto');
 
 const { datadir, filesdir } = require('../utility/directories');
 const socket = require('../utility/socket');
-const { encryptConnection, maskConnection } = require('../utility/crypting');
+const { encryptConnection, maskConnection, decryptConnection } = require('../utility/crypting');
 const { handleProcessCommunication } = require('../utility/processComm');
 const { pickSafeConnectionInfo } = require('../utility/crypting');
 const JsonLinesDatabase = require('../utility/JsonLinesDatabase');
 
 const processArgs = require('../utility/processArgs');
-const { safeJsonParse, getLogger, extractErrorLogData } = require('dbgate-tools');
+const { safeJsonParse, getLogger, extractErrorLogData, getConnectionString } = require('dbgate-tools');
 const platformInfo = require('../utility/platformInfo');
 const {
   connectionHasPermission,
@@ -568,6 +568,15 @@ module.exports = {
     }
     await testConnectionPermission(conid, req);
     return this.getCore({ conid, mask: true });
+  },
+
+  getConnectionString_meta: true,
+  async getConnectionString({ conid }, req) {
+    if (!conid) return null;
+    await testConnectionPermission(conid, req);
+    const connection = await this.getCore({ conid });
+    if (!connection) return null;
+    return { connectionString: getConnectionString(decryptConnection(connection)) };
   },
 
   newSqliteDatabase_meta: true,
