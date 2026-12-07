@@ -213,6 +213,7 @@
             useDatabaseUrl: true,
             databaseUrl: connectionString.trim(),
             defaultDatabase: parsed.connection.defaultDatabase,
+            useSsl: parsed.connection.useSsl,
           };
         } else {
           connection = { ...parsed.connection, engine: driver.engine };
