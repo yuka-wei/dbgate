@@ -39,7 +39,16 @@
   // Keep the "Database URL" and the individual connection fields in sync when the user
   // switches between the two modes: entering URL mode builds the URL from the fields,
   // leaving it parses the URL back into the fields.
-  const URL_FIELDS = ['server', 'port', 'user', 'password', 'defaultDatabase', 'retryWrites'];
+  const URL_FIELDS = [
+    'server',
+    'port',
+    'user',
+    'password',
+    'defaultDatabase',
+    'retryWrites',
+    'useSsl',
+    'sslRejectUnauthorized',
+  ];
   let syncReady = false;
   let prevUseDatabaseUrl = false;
 
@@ -61,6 +70,11 @@
         password: $values.password,
         defaultDatabase: $values.defaultDatabase,
         retryWrites: $values.retryWrites,
+        useSsl: $values.useSsl,
+        sslCaFile: $values.sslCaFile,
+        sslCertFile: $values.sslCertFile,
+        sslKeyFile: $values.sslKeyFile,
+        sslRejectUnauthorized: $values.sslRejectUnauthorized,
       });
       if (url) setFieldValue('databaseUrl', url);
     } else {
