@@ -37,9 +37,18 @@ const SSL_OPTIONS = {
 const DEFAULT_SSL_OPTION = ['ssl', 'true'];
 const SSL_OPTION_REGEX = /[?&](tls|ssl|sslmode|ssl-mode)=/i;
 
-function getSslOption(protocol) {
+// Mirrors the backend: certificates are only verified when CA/cert/key files are
+// given and "Reject unauthorized" is on.
+function isSslInsecure(connection) {
+  const hasFiles = !!(connection.sslCaFile || connection.sslCertFile || connection.sslKeyFile);
+  return !(hasFiles && connection.sslRejectUnauthorized);
+}
+
+function getSslOption(protocol, connection) {
   const [name, value] = SSL_OPTIONS[protocol] || DEFAULT_SSL_OPTION;
-  return `${name}=${value}`;
+  const option = `${name}=${value}`;
+  // MongoDB verifies certificates by default, so unverified SSL has to be spelled out
+  return protocol == 'mongodb' && isSslInsecure(connection) ? `${option}&tlsInsecure=true` : option;
 }
 
 function buildConnectionStringOptions(connection, protocol) {
@@ -49,13 +58,14 @@ function buildConnectionStringOptions(connection, protocol) {
     if (value === undefined || value === null || value === '') continue;
     pairs.push(`${field}=${encodeURIComponent(value)}`);
   }
-  if (connection.useSsl && protocol != 'rediss') pairs.push(getSslOption(protocol));
+  if (connection.useSsl && protocol != 'rediss') pairs.push(getSslOption(protocol, connection));
   return pairs.length > 0 ? `?${pairs.join('&')}` : '';
 }
 
 // Adds the SSL option to a user-provided database URL, unless the URL already says
 // something about SSL itself.
-function addSslToDatabaseUrl(databaseUrl) {
+function addSslToDatabaseUrl(connection) {
+  const { databaseUrl } = connection;
   const match = String(databaseUrl).match(/^([a-z0-9+.-]+):\/\/(.*)$/i);
   if (!match) return databaseUrl;
   const scheme = match[1].toLowerCase();
@@ -64,7 +74,7 @@ function addSslToDatabaseUrl(databaseUrl) {
   if (scheme == 'redis') return `rediss://${rest}`;
   if (SSL_OPTION_REGEX.test(rest)) return databaseUrl;
 
-  const option = getSslOption(scheme.replace(/\+srv$/, ''));
+  const option = getSslOption(scheme.replace(/\+srv$/, ''), connection);
   if (rest.includes('?')) {
     return /[?&]$/.test(databaseUrl) ? `${databaseUrl}${option}` : `${databaseUrl}&${option}`;
   }
@@ -97,7 +107,7 @@ export function getConnectionString(connection) {
   if (!connection) return null;
 
   if (connection.useDatabaseUrl && connection.databaseUrl) {
-    return connection.useSsl ? addSslToDatabaseUrl(connection.databaseUrl) : connection.databaseUrl;
+    return connection.useSsl ? addSslToDatabaseUrl(connection) : connection.databaseUrl;
   }
 
   let protocol = getConnectionProtocol(connection.engine);
@@ -147,6 +157,10 @@ export function parseConnectionString(connectionString) {
   } else {
     const useSsl = parseSslOption(url.searchParams);
     if (useSsl !== undefined) connection.useSsl = useSsl;
+    if (url.searchParams.has('tlsInsecure')) {
+      const value = url.searchParams.get('tlsInsecure').toLowerCase();
+      connection.sslRejectUnauthorized = !(value === 'true' || value === '1' || value === '');
+    }
   }
 
   if (url.username) connection.user = decodeURIComponent(url.username);
