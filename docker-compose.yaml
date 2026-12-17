@@ -1,9 +1,11 @@
 # this compose file is for testing purposes only
 # use it for testing docker containsers built on local machine
-version: '3'
 services:
   dbgate:
-    build: docker
+    # builds from source; use `build: docker` to test output of `yarn prepare:docker`
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.local
     # image: dbgate/dbgate:beta-alpine
     # image: dbgate/dbgate:alpine
     # image: dbgate/dbgate:beta
@@ -27,6 +29,8 @@ services:
     # PASSWORD_mssql: Pwd2020Db
     # ENGINE_mssql: mssql@dbgate-plugin-mssql
   proxy:
+    # opt-in: `docker compose --profile proxy up`
+    profiles: [proxy]
     # image: nginx
     build: test/nginx
     ports:

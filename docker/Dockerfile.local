@@ -1,0 +1,34 @@
+# Builds the DbGate image from source, so `docker compose up --build` works
+# without a local Node.js toolchain or a prior `yarn prepare:docker`.
+# The release images are still built by CI from ./docker with docker/Dockerfile.
+
+FROM node:22 AS build
+
+WORKDIR /src
+
+COPY . .
+
+RUN yarn install --frozen-lockfile --network-timeout 600000 \
+ && yarn prepare:docker
+
+FROM node:22-slim
+
+LABEL org.opencontainers.image.source="https://github.com/dbgate/dbgate"
+
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    iputils-ping \
+    iproute2 \
+    unixodbc \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /home/dbgate-docker
+
+COPY --from=build /src/docker/ .
+
+RUN ["chmod", "+x", "/home/dbgate-docker/entrypoint.sh"]
+
+EXPOSE 3000
+VOLUME /root/.dbgate
+
+CMD ["/home/dbgate-docker/entrypoint.sh"]

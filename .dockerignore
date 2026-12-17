@@ -1,0 +1,13 @@
+# Used only when the build context is the repo root (docker/Dockerfile.local).
+# CI builds use ./docker as context, which this file does not affect.
+.git
+**/node_modules
+**/dist
+!plugins/dist/.gitkeep
+packages/web/public/build
+docker/bundle.js
+docker/public
+docker/plugins
+e2e-tests
+integration-tests/node_modules
+*.log
